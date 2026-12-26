@@ -1,0 +1,38 @@
+# .NET build outputs
+**/bin/
+**/obj/
+**/publish/
+
+# IDE and user-specific files
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Temporary and backup files
+*.bak
+*.tmp
+
+# Runtime-generated application data
+**/translation_memory.json
+**/checkpoint.json
+**/ru_work.po
+**/backups/
+**/logs/
+
+# User data, credentials, private translations, and review-only artifacts
+*.po
+!samples/*.po
+*.po.bak
+*.dat
+*.key
+*.pem
+*.pfx
+*.env
+.env.*
+**/keys.*
+**/*secret*.json
+**/translation_memory*.json
+**/NuGet.Offline.Config
+candidate_edit.py
+**/TestResults/

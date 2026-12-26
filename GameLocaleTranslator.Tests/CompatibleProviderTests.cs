@@ -1,0 +1,17 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using GameLocale.ProviderAdapters;
+using GameLocaleTranslator.Translators;
+namespace GameLocaleTranslator.Tests;
+public sealed class CompatibleProviderTests
+{
+ private sealed class Tap:HttpMessageHandler{public string Body="";public Uri? Uri;readonly string raw;public Tap(string r)=>raw=r;protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q,CancellationToken c){Uri=q.RequestUri;Body=q.Content is null?"":await q.Content.ReadAsStringAsync(c);return new(HttpStatusCode.OK){Content=new StringContent(raw,Encoding.UTF8,"application/json")};}}
+ static string Completion(string text)=>JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{role="assistant",content=text}}}});
+ [Theory][InlineData(Provider.LMStudio)][InlineData(Provider.LlamaCpp)]public async Task LocalProviderUsesExactCanonicalProtocol(Provider provider){var entries=new List<LocalTranslationInput>{new("Open __GLTPH_0__","button",null,"k")};var expected=TranslationProtocol.Create(entries,Language.English,Language.Turkish);var tap=new Tap(Completion("{\"translations\":[{\"id\":\"k\",\"text\":\"Aç __GLTPH_0__\"}]}"));ITextTranslator t=new OpenAiCompatibleTranslator(provider,1234,"pinned",Language.English,Language.Turkish,()=>Adapter.Mock(provider,1234,null,tap));Assert.Equal("Aç __GLTPH_0__",(await t.TranslateBatchAsync(entries))[0]);Assert.Equal("http://127.0.0.1:1234/v1/chat/completions",tap.Uri!.AbsoluteUri);using var doc=JsonDocument.Parse(tap.Body);Assert.Equal(expected.Instruction,doc.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());Assert.Equal(expected.UserDataJson,doc.RootElement.GetProperty("messages")[1].GetProperty("content").GetString());Assert.Equal(expected.JsonSchema.GetRawText(),doc.RootElement.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetRawText());Assert.False(doc.RootElement.TryGetProperty("tools",out _));}
+ [Fact]public async Task UnkeyedPoUsesSameArraySchema(){var tap=new Tap(Completion("{\"translations\":[\"Aç\"]}"));var t=new OpenAiCompatibleTranslator(Provider.LlamaCpp,8080,"pinned",Language.English,Language.Turkish,()=>Adapter.Mock(Provider.LlamaCpp,8080,null,tap));Assert.Equal("Aç",(await t.TranslateBatchAsync(new List<LocalTranslationInput>{new("Open","button")}))[0]);}
+ [Theory][InlineData("{\"translations\":[{\"id\":\"wrong\",\"text\":\"Aç\"}]}")][InlineData("{\"translations\":[{\"id\":\"k\",\"text\":\"Aç\"}]}")]
+ public async Task WrongIdAndLostPlaceholderRejected(string response){var tap=new Tap(Completion(response));var t=new OpenAiCompatibleTranslator(Provider.LlamaCpp,8080,"pinned",Language.English,Language.Turkish,()=>Adapter.Mock(Provider.LlamaCpp,8080,null,tap));await Assert.ThrowsAsync<InvalidOperationException>(()=>t.TranslateBatchAsync(new List<LocalTranslationInput>{new("Open __GLTPH_0__","button",null,"k")}));}
+ [Fact]public async Task ModelListLiteralLoopback(){var tap=new Tap("{\"data\":[{\"id\":\"fixture\"}]}");using var adapter=Adapter.Mock(Provider.LMStudio,1234,null,tap);Assert.Equal(new[]{"fixture"},await adapter.ModelsAsync());Assert.Equal("http://127.0.0.1:1234/v1/models",tap.Uri!.AbsoluteUri);}
+ [Fact]public void CloudPublicFactoryAndWrapperFailClosed(){Assert.Throws<InvalidOperationException>(()=>Adapter.Local(Provider.OpenAI,1234));Assert.Throws<ArgumentException>(()=>new OpenAiCompatibleTranslator(Provider.Claude,1234,"model"));}
+}

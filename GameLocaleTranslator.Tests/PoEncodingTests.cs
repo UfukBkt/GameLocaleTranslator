@@ -1,0 +1,11 @@
+using System.Text;
+using GameLocaleTranslator.Po;
+using GameLocaleTranslator.Translators;
+namespace GameLocaleTranslator.Tests;
+public sealed class PoEncodingTests:IDisposable{
+ private readonly DirectoryInfo d=Directory.CreateTempSubdirectory("glt-po-encoding-");
+ [Fact]public void ExistingIncompleteHeaderGainsUtf8AndPreservesMetadata(){string src=Path.Combine(d.FullName,"s.po"),dst=Path.Combine(d.FullName,"o.po");File.WriteAllText(src,"msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\"Project-Id-Version: Fixture\\n\"\n\nmsgid \"Open\"\nmsgstr \"\"\n");var h=new PoFileHandler();var rows=h.Read(src);rows[0].MsgStr="Aç";h.Write(dst,rows,Language.Turkish,Language.English);var text=File.ReadAllText(dst);Assert.Contains("Content-Type: text/plain; charset=UTF-8",text);Assert.Contains("MIME-Version: 1.0",text);Assert.Contains("Content-Transfer-Encoding: 8bit",text);Assert.Contains("Project-Id-Version: Fixture",text);Assert.Equal("Aç",new PoFileHandler().Read(dst).Single().MsgStr);}
+ [Fact]public void WrongDeclaredCharsetReplacedWithoutDuplicates(){string src=Path.Combine(d.FullName,"s.po"),dst=Path.Combine(d.FullName,"o.po");File.WriteAllText(src,"msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=ISO-8859-1\\n\"\n\"Content-Type: text/plain; charset=ASCII\\n\"\n\nmsgid \"Open\"\nmsgstr \"\"\n");var h=new PoFileHandler();var e=h.Read(src);h.Write(dst,e);var text=File.ReadAllText(dst);Assert.DoesNotContain("ISO-8859",text);Assert.DoesNotContain("charset=ASCII",text);Assert.Single(System.Text.RegularExpressions.Regex.Matches(text,"Content-Type:").Cast<System.Text.RegularExpressions.Match>());}
+ [Fact]public void MalformedUtf8AndNulFailClosed(){var p=Path.Combine(d.FullName,"bad.po");File.WriteAllBytes(p,new byte[]{0xff});Assert.Throws<DecoderFallbackException>(()=>new PoFileHandler().Read(p));File.WriteAllBytes(p,new byte[]{0x61,0,0x62});Assert.Throws<FormatException>(()=>new PoFileHandler().Read(p));}
+ public void Dispose(){foreach(var f in d.EnumerateFiles())f.Delete();d.Delete();}
+}
